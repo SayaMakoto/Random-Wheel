@@ -39,14 +39,20 @@ export default async function AdminWheelViewPage({ params }: PageProps) {
     notFound();
   }
 
-  const spinHistory = await db.spinHistory.findMany({
-    where: { wheelId: id },
-    include: {
-      user: { select: { username: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  });
+  const [spinHistory, spinCodes] = await Promise.all([
+    db.spinHistory.findMany({
+      where: { wheelId: id },
+      include: {
+        user: { select: { username: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    db.spinCode.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+  ]);
 
   let parsedSlices = [];
   try {
@@ -67,6 +73,14 @@ export default async function AdminWheelViewPage({ params }: PageProps) {
     };
   });
 
+  const formattedSpinCodes = spinCodes.map((c) => ({
+    id: c.id,
+    code: c.code,
+    participantName: c.participantName || "Khách",
+    amount: c.amount,
+    status: c.status,
+  }));
+
   return (
     <div className="app-container wheel-detail-container">
       {/* Main Wheel Stage with Admin View Enabled */}
@@ -82,6 +96,7 @@ export default async function AdminWheelViewPage({ params }: PageProps) {
         initialUpdatedAt={wheel.updatedAt.toISOString()}
         initialCredits={999}
         initialHistory={formattedHistory}
+        initialSpinCodes={formattedSpinCodes}
         isAdminView={true}
       />
     </div>

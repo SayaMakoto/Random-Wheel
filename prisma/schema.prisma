@@ -48,12 +48,13 @@ model SpinHistory {
 }
 
 model SpinCode {
-  id        String   @id @default(uuid())
-  code      String   @unique
-  amount    Int
-  status    String   @default("unused")
-  createdAt DateTime @default(now())
-  redemptions SpinCodeRedemption[]
+  id              String   @id @default(uuid())
+  code            String   @unique
+  amount          Int
+  status          String   @default("unused")
+  participantName String?
+  createdAt       DateTime @default(now())
+  redemptions     SpinCodeRedemption[]
 }
 
 model SpinCodeRedemption {

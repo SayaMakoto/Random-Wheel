@@ -22,7 +22,6 @@ export async function generateMetadata({ params }: PageProps) {
 export default async function WheelDetailPage({ params }: PageProps) {
   const { id } = await params;
   const admin = await getAdminUser();
-  const user = await getCurrentUser();
 
   // Fetch wheel config
   const wheel = await db.wheel.findUnique({
@@ -39,22 +38,14 @@ export default async function WheelDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const [credit, spinHistory] = await Promise.all([
-    user
-      ? db.spinCodeRedemption.aggregate({
-          where: { userId: user.id },
-          _sum: { remaining: true },
-        })
-      : null,
-    db.spinHistory.findMany({
-      where: { wheelId: id },
-      include: {
-        user: { select: { username: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
-  ]);
+  const spinHistory = await db.spinHistory.findMany({
+    where: { wheelId: id },
+    include: {
+      user: { select: { username: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
 
   let parsedSlices = [];
   try {
@@ -78,7 +69,7 @@ export default async function WheelDetailPage({ params }: PageProps) {
   return (
     <div className="app-container wheel-detail-container">
       {/* Header breadcrumb */}
-      <Header user={user || admin} />
+      <Header user={admin} />
 
       {/* Main Wheel Client Container - strictly user view */}
       <WheelClientWrapper
@@ -86,12 +77,12 @@ export default async function WheelDetailPage({ params }: PageProps) {
         wheelName={wheel.name}
         creatorName={wheel.user.username}
         slices={parsedSlices}
-        currentUser={user}
+        currentUser={null}
         customWinnerId="random"
         hideOnWin={wheel.hideOnWin}
         backgroundImage={wheel.backgroundImage}
         initialUpdatedAt={wheel.updatedAt.toISOString()}
-        initialCredits={credit?._sum.remaining ?? 0}
+        initialCredits={0}
         initialHistory={formattedHistory}
         isAdminView={false}
       />

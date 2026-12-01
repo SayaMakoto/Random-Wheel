@@ -3,7 +3,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import LuckyWheel, { WheelItem } from "@/components/LuckyWheel";
-import { executeSpinAction, redeemSpinCodeAction, clearWheelHistoryAction } from "./actions";
+import {
+  executeSpinAction,
+  redeemSpinCodeAction,
+  clearWheelHistoryAction,
+  createQuickSpinCodeAction,
+} from "./actions";
 import { ArrowLeftIcon } from "@/components/Icons";
 
 interface HistoryItem {
@@ -11,6 +16,14 @@ interface HistoryItem {
   participant: string;
   prize: string;
   time: string;
+}
+
+interface SpinCodeItem {
+  id: string;
+  code: string;
+  participantName: string;
+  amount: number;
+  status: string;
 }
 
 interface WheelClientWrapperProps {
@@ -25,6 +38,7 @@ interface WheelClientWrapperProps {
   initialUpdatedAt: string;
   initialCredits: number;
   initialHistory: HistoryItem[];
+  initialSpinCodes?: SpinCodeItem[];
   isAdminView: boolean;
 }
 
@@ -40,6 +54,7 @@ export default function WheelClientWrapper({
   initialUpdatedAt,
   initialCredits,
   initialHistory,
+  initialSpinCodes = [],
   isAdminView,
 }: WheelClientWrapperProps) {
   const [items, setItems] = useState<WheelItem[]>(slices);
@@ -59,13 +74,21 @@ export default function WheelClientWrapper({
   const winAudioContextRef = useRef<AudioContext | null>(null);
   const spinStartLockedRef = useRef(false);
 
-  // Credits & Spin Code
+  // Credits & Spin Code (No login required for User View)
   const [credits, setCredits] = useState(initialCredits);
   const [spinCode, setSpinCode] = useState("");
+  const [activeSpinCode, setActiveSpinCode] = useState("");
+  const [activeCodePlayer, setActiveCodePlayer] = useState("");
   const [codeMessage, setCodeMessage] = useState("");
   const [isRedeeming, setIsRedeeming] = useState(false);
   const [isSpinStarting, setIsSpinStarting] = useState(false);
-  const [showCodePrompt, setShowCodePrompt] = useState(Boolean(!isAdminView && initialCredits <= 0));
+  const [showCodePrompt, setShowCodePrompt] = useState(false);
+
+  // Admin Quick Spin Codes State
+  const [spinCodesList, setSpinCodesList] = useState<SpinCodeItem[]>(initialSpinCodes);
+  const [quickCodeInput, setQuickCodeInput] = useState("");
+  const [quickCodeParticipant, setQuickCodeParticipant] = useState("");
+  const [isCreatingCode, setIsCreatingCode] = useState(false);
 
   // Participants State (Admin Only - Starts Empty)
   const [participants, setParticipants] = useState<string[]>([]);
@@ -137,7 +160,27 @@ export default function WheelClientWrapper({
         ? participants[0]
         : "Người ngẫu nhiên"
       : "(Chưa có người quay)"
-    : currentUser?.username || "Khách";
+    : activeCodePlayer || "Khách (Chưa nhập mã)";
+
+  // Restore saved spin code for regular user on mount
+  useEffect(() => {
+    if (isAdminView) return;
+    try {
+      const savedCode = localStorage.getItem(`active_spin_code_${wheelId}`);
+      if (!savedCode) return;
+      redeemSpinCodeAction(savedCode).then((res) => {
+        if ("success" in res && res.success) {
+          setActiveSpinCode(res.code || savedCode);
+          setCredits(res.remaining || 0);
+          setActiveCodePlayer(res.participantName || "Khách");
+        } else {
+          localStorage.removeItem(`active_spin_code_${wheelId}`);
+        }
+      });
+    } catch {
+      // Ignore storage errors
+    }
+  }, [wheelId, isAdminView]);
 
   // Sync slices prop updates
   useEffect(() => {
@@ -190,6 +233,39 @@ export default function WheelClientWrapper({
     };
   }, [wheelId, wheelConfig.updatedAt, isSpinning, isSpinStarting]);
 
+  // Poll live spin history (and spin codes for Admin) every 3s without requiring refresh
+  useEffect(() => {
+    let cancelled = false;
+    const syncLiveData = async () => {
+      if (document.visibilityState !== "visible" || isSpinning || isSpinStarting) return;
+      try {
+        const url = isAdminView
+          ? `/api/wheels/${wheelId}/live?admin=1`
+          : `/api/wheels/${wheelId}/live`;
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok || cancelled) return;
+        const data = (await response.json()) as {
+          history?: HistoryItem[];
+          spinCodes?: SpinCodeItem[];
+        };
+        if (cancelled) return;
+        if (Array.isArray(data.history)) {
+          setHistoryList(data.history);
+        }
+        if (isAdminView && Array.isArray(data.spinCodes)) {
+          setSpinCodesList(data.spinCodes);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+    const timer = window.setInterval(syncLiveData, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [wheelId, isAdminView, isSpinning, isSpinStarting]);
+
   const activeItems = items.filter((item) => item.enabled);
 
   // Add single participant
@@ -215,20 +291,14 @@ export default function WheelClientWrapper({
   const handleSpinStartClick = async () => {
     if (activeItems.length === 0 || isSpinning || isSpinStarting || spinStartLockedRef.current) return;
 
-    if (!currentUser && !isAdminView) {
-      setCodeMessage("Vui lòng đăng nhập và nhập mã quay trước khi quay.");
-      setShowCodePrompt(true);
-      return;
-    }
-
-    if (!isAdminView && credits <= 0) {
+    if (!isAdminView && (!activeSpinCode || credits <= 0)) {
       setCodeMessage("Bạn chưa có lượt quay. Hãy nhập mã quay mới.");
       setShowCodePrompt(true);
       return;
     }
 
     // Determine current participant for this spin
-    let selectedPlayer = currentUser?.username || "Khách";
+    let selectedPlayer = activeCodePlayer || "Khách";
     if (isAdminView) {
       if (participants.length === 0) {
         showToast("Vui lòng thêm người tham gia vào danh sách trước khi quay.");
@@ -249,7 +319,11 @@ export default function WheelClientWrapper({
     pendingPlayerRef.current = selectedPlayer;
 
     try {
-      const result = await executeSpinAction(wheelId, selectedPlayer);
+      const result = await executeSpinAction(
+        wheelId,
+        selectedPlayer,
+        !isAdminView ? activeSpinCode : undefined
+      );
       if ("error" in result) {
         spinStartLockedRef.current = false;
         setIsSpinStarting(false);
@@ -284,17 +358,48 @@ export default function WheelClientWrapper({
   };
 
   const redeemCode = async () => {
+    if (!spinCode.trim()) return;
     setIsRedeeming(true);
     setCodeMessage("");
     const result = await redeemSpinCodeAction(spinCode);
     setIsRedeeming(false);
     if ("success" in result && result.success) {
+      const confirmedCode = result.code || spinCode.trim().toUpperCase();
+      setActiveSpinCode(confirmedCode);
       setCredits(result.remaining || 0);
+      setActiveCodePlayer(result.participantName || "Khách");
       setSpinCode("");
-      setCodeMessage("Đã thêm lượt quay vào tài khoản.");
+      setCodeMessage(`Đã kích hoạt mã cho ${result.participantName || "Khách"} (${result.remaining} lượt).`);
       setShowCodePrompt(false);
+      try {
+        localStorage.setItem(`active_spin_code_${wheelId}`, confirmedCode);
+      } catch {}
     } else {
       setCodeMessage(result.error || "Không thể dùng mã.");
+    }
+  };
+
+  const handleCreateQuickCode = async () => {
+    if (!quickCodeInput.trim()) {
+      showToast("Vui lòng nhập tên mã quay!");
+      return;
+    }
+    if (!quickCodeParticipant) {
+      showToast("Vui lòng chọn người tham gia từ danh sách!");
+      return;
+    }
+    setIsCreatingCode(true);
+    const result = await createQuickSpinCodeAction(wheelId, quickCodeInput, quickCodeParticipant, 1);
+    setIsCreatingCode(false);
+    if ("success" in result && result.success && result.spinCode) {
+      setSpinCodesList((prev) => [
+        result.spinCode!,
+        ...prev.filter((item) => item.id !== result.spinCode!.id),
+      ]);
+      setQuickCodeInput("");
+      showToast(`Đã tạo mã ${result.spinCode.code} cho ${result.spinCode.participantName}`);
+    } else {
+      showToast(result.error || "Không thể tạo mã quay.");
     }
   };
 
@@ -561,7 +666,7 @@ export default function WheelClientWrapper({
               setTriggerSpinSignal={setTriggerSpin}
               customWinningIndex={targetWinningIndex}
               large
-              canSpin={!isSpinStarting && (isAdminView || Boolean(currentUser && credits > 0))}
+              canSpin={!isSpinStarting && (isAdminView || (Boolean(activeSpinCode) && credits > 0))}
               onSpinRequest={handleSpinStartClick}
             />
           </div>
@@ -576,7 +681,7 @@ export default function WheelClientWrapper({
                 isSpinning ||
                 isSpinStarting ||
                 activeItems.length === 0 ||
-                (!isAdminView && (!currentUser || credits <= 0))
+                (!isAdminView && (!activeSpinCode || credits <= 0))
               }
             >
               <span className="spin-icon">🎯</span>
@@ -592,24 +697,23 @@ export default function WheelClientWrapper({
               <div className="code-info">
                 <strong>🔑 Lượt quay của bạn</strong>
                 <p>
-                  {currentUser
-                    ? `Lượt còn lại: ${credits} lượt`
-                    : "Đăng nhập để nhận lượt quay và bắt đầu chơi."}
+                  {activeSpinCode
+                    ? `Mã đang dùng: ${activeSpinCode} • Lượt còn lại: ${credits} lượt`
+                    : "Nhập mã quay do Admin cung cấp để bắt đầu."}
                 </p>
               </div>
               <div className="code-input-group">
                 <input
-                  maxLength={10}
+                  maxLength={20}
                   placeholder="NHẬP MÃ QUAY"
                   value={spinCode}
                   onChange={(e) => setSpinCode(e.target.value.toUpperCase())}
-                  disabled={!currentUser}
                 />
                 <button
                   type="button"
                   className="btn-code-submit"
                   onClick={redeemCode}
-                  disabled={!currentUser || !spinCode || isRedeeming}
+                  disabled={!spinCode.trim() || isRedeeming}
                 >
                   {isRedeeming ? "Kiểm tra..." : "Xác nhận"}
                 </button>
@@ -646,6 +750,170 @@ export default function WheelClientWrapper({
           </div>
         )}
       </div>
+
+      {/* ADMIN QUICK SPIN CODE GENERATOR & TABLE */}
+      {isAdminView && (
+        <div className="festive-history-panel" style={{ marginBottom: "1.5rem" }}>
+          <div className="history-header-red">
+            <span className="header-title">
+              🎟️ Tạo mã quay nhanh & Danh sách mã quay
+            </span>
+            <span className="header-badge" style={{ background: "#fff", color: "#dc2626", padding: "0.15rem 0.6rem", borderRadius: "999px", fontSize: "0.75rem", fontWeight: "800" }}>
+              {spinCodesList.length} mã
+            </span>
+          </div>
+          <div style={{ padding: "1rem 1.25rem", background: "#fff" }}>
+            {/* Quick Create Form */}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem", marginBottom: "1rem", alignItems: "center" }}>
+              <input
+                type="text"
+                placeholder="Nhập tên mã quay (VD: MINH01)..."
+                value={quickCodeInput}
+                onChange={(e) => setQuickCodeInput(e.target.value.toUpperCase())}
+                style={{
+                  flex: "1 1 200px",
+                  padding: "0.5rem 0.75rem",
+                  border: "1px solid #d1d5db",
+                  borderRadius: "8px",
+                  fontSize: "0.88rem",
+                  color: "#111827",
+                  background: "#f9fafb",
+                  fontWeight: "600",
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const rand = "VQ" + Math.random().toString(36).substring(2, 7).toUpperCase();
+                  setQuickCodeInput(rand);
+                }}
+                style={{
+                  padding: "0.5rem 0.75rem",
+                  borderRadius: "8px",
+                  border: "1px solid #d1d5db",
+                  background: "#f3f4f6",
+                  color: "#374151",
+                  fontSize: "0.82rem",
+                  fontWeight: "700",
+                  cursor: "pointer",
+                }}
+                title="Tạo mã ngẫu nhiên"
+              >
+                🎲 Ngẫu nhiên
+              </button>
+              <select
+                value={quickCodeParticipant}
+                onChange={(e) => setQuickCodeParticipant(e.target.value)}
+                style={{
+                  flex: "1 1 200px",
+                  padding: "0.5rem 0.75rem",
+                  border: "1px solid #d1d5db",
+                  borderRadius: "8px",
+                  fontSize: "0.88rem",
+                  color: "#111827",
+                  background: "#f9fafb",
+                  fontWeight: "600",
+                }}
+              >
+                <option value="">-- Chọn người trong danh sách tham gia --</option>
+                {participants.map((name, idx) => (
+                  <option key={`${name}-${idx}`} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleCreateQuickCode}
+                disabled={isCreatingCode}
+                className="btn-add-red"
+                style={{ padding: "0.55rem 1.25rem", fontSize: "0.88rem", whiteSpace: "nowrap" }}
+              >
+                {isCreatingCode ? "Đang tạo..." : "+ Tạo mã"}
+              </button>
+            </div>
+
+            {/* Spin Codes Table */}
+            <div className="history-table-container" style={{ maxHeight: "260px", overflowY: "auto" }}>
+              <table className="history-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: "50px", textAlign: "center" }}>#</th>
+                    <th>MÃ QUAY</th>
+                    <th>NGƯỜI THAM GIA</th>
+                    <th style={{ width: "160px", textAlign: "right" }}>TÌNH TRẠNG</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {spinCodesList.length > 0 ? (
+                    spinCodesList.map((sc, idx) => {
+                      const isUsed = sc.status === "used" || sc.amount <= 0;
+                      return (
+                        <tr key={`${sc.id || sc.code}-${idx}`}>
+                          <td style={{ textAlign: "center", fontWeight: "700", color: "#6b7280" }}>
+                            {spinCodesList.length - idx}
+                          </td>
+                          <td style={{ fontWeight: "800", color: "#111827", letterSpacing: "0.03em" }}>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+                              <span>{sc.code}</span>
+                              {!isUsed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(sc.code);
+                                    showToast(`Đã sao chép mã: ${sc.code}`);
+                                  }}
+                                  style={{
+                                    background: "#f3f4f6",
+                                    border: "1px solid #d1d5db",
+                                    borderRadius: "6px",
+                                    padding: "0.15rem 0.45rem",
+                                    fontSize: "0.72rem",
+                                    fontWeight: "700",
+                                    color: "#374151",
+                                    cursor: "pointer",
+                                  }}
+                                  title="Sao chép nhanh mã quay"
+                                >
+                                  📋 Sao chép
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td style={{ fontWeight: "700", color: "#dc2626" }}>
+                            {sc.participantName}
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "0.2rem 0.65rem",
+                                borderRadius: "999px",
+                                fontSize: "0.78rem",
+                                fontWeight: "700",
+                                background: isUsed ? "#f3f4f6" : "#dcfce7",
+                                color: isUsed ? "#6b7280" : "#15803d",
+                              }}
+                            >
+                              {isUsed ? "Đã sử dụng" : "Chưa sử dụng"}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: "center", padding: "1.5rem", color: "#9ca3af" }}>
+                        Chưa có mã quay nào được tạo.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* BOTTOM PANEL: KẾT QUẢ QUAY (LẤY 20 DÒNG MỚI NHẤT) */}
       <div className={`festive-history-panel ${!isAdminView ? "user-view" : ""}`}>
@@ -755,11 +1023,9 @@ export default function WheelClientWrapper({
           <span className="wheel-result-popup wheel-code-popup">
             <span className="wheel-result-sparkle">🔑</span>
             <span className="wheel-result-title">CHƯA CÓ LƯỢT QUAY</span>
-            <strong>{currentUser ? "Hãy nhập mã quay để bắt đầu" : "Hãy đăng nhập và nhập mã quay"}</strong>
+            <strong>Hãy nhập mã quay để bắt đầu</strong>
             <small>
-              {currentUser
-                ? "Nhập mã ở khung phía dưới vòng quay, sau đó bấm Xác nhận."
-                : "Đăng nhập để sử dụng mã quay và bắt đầu."}
+              Nhập mã ở khung phía dưới vòng quay, sau đó bấm Xác nhận.
             </small>
           </span>
         </button>

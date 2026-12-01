@@ -4,35 +4,40 @@ import { db } from "@/lib/db";
 import { getCurrentUser, getAdminUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 
-export async function executeSpinAction(wheelId: string, participantName?: string) {
-  const user = (await getCurrentUser()) || (await getAdminUser());
-  if (!user) return { error: "Vui lòng đăng nhập trước khi quay." };
+export async function executeSpinAction(wheelId: string, participantName?: string, spinCode?: string) {
+  const admin = await getAdminUser();
+  const normalizedCode = spinCode?.trim().toUpperCase();
+
+  if (!admin && !normalizedCode) {
+    return { error: "Vui lòng nhập mã quay trước khi quay." };
+  }
 
   try {
     const result = await db.$transaction(async (tx) => {
       let remainingCredits = -1;
+      let codeParticipantName = "";
 
-      // 1. Kiểm tra và trừ lượt quay nếu là thành viên thường
-      if (user.role !== "admin") {
-        const redemption = await tx.spinCodeRedemption.findFirst({
-          where: { userId: user.id, remaining: { gt: 0 } },
-          orderBy: { createdAt: "asc" },
+      // 1. Nếu có mã quay (phía User), luôn kiểm tra và trừ lượt trực tiếp trên Mã quay
+      if (normalizedCode) {
+        const codeRecord = await tx.spinCode.findUnique({
+          where: { code: normalizedCode },
         });
 
-        if (!redemption) {
-          return { error: "Bạn không còn lượt quay. Hãy nhập mã quay mới." };
+        if (!codeRecord || codeRecord.amount <= 0 || codeRecord.status === "used") {
+          return { error: "Mã quay không hợp lệ hoặc đã hết lượt sử dụng." };
         }
 
-        await tx.spinCodeRedemption.update({
-          where: { id: redemption.id },
-          data: { remaining: { decrement: 1 } },
+        const nextAmount = codeRecord.amount - 1;
+        await tx.spinCode.update({
+          where: { id: codeRecord.id },
+          data: {
+            amount: nextAmount,
+            status: nextAmount <= 0 ? "used" : "unused",
+          },
         });
 
-        const totalRes = await tx.spinCodeRedemption.aggregate({
-          where: { userId: user.id },
-          _sum: { remaining: true },
-        });
-        remainingCredits = totalRes._sum.remaining ?? 0;
+        remainingCredits = nextAmount;
+        codeParticipantName = codeRecord.participantName?.trim() || "Khách";
       }
 
       // 2. Lấy thông tin vòng quay
@@ -80,9 +85,9 @@ export async function executeSpinAction(wheelId: string, participantName?: strin
       if (!wonSlice) wonSlice = activeSlices[0];
 
       // 4. Lưu trực tiếp lịch sử lượt quay trên Server
-      const finalParticipant = (user.role === "admin" && participantName?.trim()) 
-        ? participantName.trim() 
-        : user.username;
+      const finalParticipant = normalizedCode
+        ? codeParticipantName
+        : (participantName?.trim() || admin?.username || "Khách");
 
       // Encode participant name and prize into JSON string so it permanently survives page refreshes
       const resultData = JSON.stringify({
@@ -93,7 +98,7 @@ export async function executeSpinAction(wheelId: string, participantName?: strin
       const historyRecord = await tx.spinHistory.create({
         data: {
           wheelId,
-          userId: user.id,
+          userId: admin ? admin.id : null,
           resultLabel: resultData,
         },
       });
@@ -109,7 +114,7 @@ export async function executeSpinAction(wheelId: string, participantName?: strin
         historyId: historyRecord.id,
         createdAt: historyRecord.createdAt.toISOString(),
       };
-    });
+    }, { maxWait: 10000, timeout: 15000 });
 
     if ("success" in result && result.success) {
       revalidatePath(`/wheels/${wheelId}`);
@@ -120,7 +125,8 @@ export async function executeSpinAction(wheelId: string, participantName?: strin
     return result;
   } catch (error) {
     console.error("Execute spin failed:", error);
-    return { error: "Không thể xử lý lượt quay. Vui lòng thử lại." };
+    const detail = error instanceof Error ? error.message : "";
+    return { error: `Không thể xử lý lượt quay. ${detail ? `(${detail})` : "Vui lòng thử lại."}` };
   }
 }
 
@@ -161,19 +167,67 @@ export async function saveSpinAction(wheelId: string, resultLabel: string) {
 }
 
 export async function redeemSpinCodeAction(code: string) {
-  const user = (await getCurrentUser()) || (await getAdminUser());
-  if (!user) return { error: "Vui lòng đăng nhập trước khi nhập mã quay." };
   const normalized = code.trim().toUpperCase();
+  if (!normalized) return { error: "Vui lòng nhập mã quay." };
   try {
-    const result = await db.$transaction(async (tx) => {
-      const spinCode = await tx.spinCode.findUnique({ where: { code: normalized } });
-      if (!spinCode || spinCode.status !== "unused") return { error: "Mã quay không hợp lệ hoặc đã được sử dụng." };
-      await tx.spinCode.update({ where: { id: spinCode.id }, data: { status: "used" } });
-      const redemption = await tx.spinCodeRedemption.create({ data: { codeId: spinCode.id, userId: user.id, remaining: spinCode.amount } });
-      return { success: true, remaining: redemption.remaining };
+    const spinCode = await db.spinCode.findUnique({ where: { code: normalized } });
+    if (!spinCode || spinCode.amount <= 0 || spinCode.status === "used") {
+      return { error: "Mã quay không hợp lệ hoặc đã được sử dụng." };
+    }
+    return {
+      success: true,
+      code: spinCode.code,
+      remaining: spinCode.amount,
+      participantName: spinCode.participantName || "Khách",
+    };
+  } catch {
+    return { error: "Không thể kiểm tra mã quay. Vui lòng thử lại." };
+  }
+}
+
+export async function createQuickSpinCodeAction(
+  wheelId: string,
+  code: string,
+  participantName: string,
+  amount = 1
+) {
+  const admin = await getAdminUser();
+  if (!admin) return { error: "Chỉ quản trị viên mới có quyền tạo mã quay." };
+
+  const normalizedCode = code.trim().toUpperCase();
+  const cleanParticipant = participantName.trim();
+
+  if (!normalizedCode) return { error: "Vui lòng nhập tên mã quay." };
+  if (!cleanParticipant) return { error: "Vui lòng chọn người tham gia." };
+
+  try {
+    const existing = await db.spinCode.findUnique({ where: { code: normalizedCode } });
+    if (existing) return { error: `Mã "${normalizedCode}" đã tồn tại.` };
+
+    const created = await db.spinCode.create({
+      data: {
+        code: normalizedCode,
+        participantName: cleanParticipant,
+        amount: Math.max(1, amount),
+        status: "unused",
+      },
     });
-    return result;
-  } catch { return { error: "Không thể sử dụng mã quay. Vui lòng thử lại." }; }
+
+    revalidatePath(`/admin/wheels/${wheelId}/view`);
+    revalidatePath("/admin/spin-codes");
+    return {
+      success: true,
+      spinCode: {
+        id: created.id,
+        code: created.code,
+        participantName: created.participantName || cleanParticipant,
+        amount: created.amount,
+        status: created.status,
+      },
+    };
+  } catch {
+    return { error: "Không thể tạo mã quay. Vui lòng thử lại." };
+  }
 }
 
 export async function consumeSpinCreditAction() {
