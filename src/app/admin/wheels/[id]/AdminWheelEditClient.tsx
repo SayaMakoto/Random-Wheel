@@ -134,13 +134,13 @@ export default function AdminWheelEditClient({ initialWheel }: AdminWheelEditCli
         </h2>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <Link 
-            href={`/admin/wheels/${initialWheel.id}/view`} 
+            href={`/wheels/${initialWheel.id}`} 
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn-primary" 
             style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
           >
-            <EyeIcon className="w-5 h-5" /> Mở Chi Tiết Quay (Admin)
+            <EyeIcon className="w-5 h-5" /> Xem Vòng Quay
           </Link>
           <Link href="/admin/wheels" className="btn btn-secondary" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <ArrowLeftIcon className="w-5 h-5" /> Quay Lại

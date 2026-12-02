@@ -170,7 +170,13 @@ export default async function HomePage({ searchParams }: PageProps) {
                     </div>
                   </div>
 
-                  <Link href={`/wheels/${wheel.id}`} className="btn btn-primary" style={{ width: "100%", padding: "0.6rem" }}>
+                  <Link
+                    href={`/wheels/${wheel.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                    style={{ width: "100%", padding: "0.6rem" }}
+                  >
                     QUAY NGAY
                   </Link>
                 </div>

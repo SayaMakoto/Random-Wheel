@@ -8,7 +8,7 @@ export async function executeSpinAction(wheelId: string, participantName?: strin
   const admin = await getAdminUser();
   const normalizedCode = spinCode?.trim().toUpperCase();
 
-  if (!admin && !normalizedCode) {
+  if (!normalizedCode) {
     return { error: "Vui lòng nhập mã quay trước khi quay." };
   }
 
@@ -17,28 +17,26 @@ export async function executeSpinAction(wheelId: string, participantName?: strin
       let remainingCredits = -1;
       let codeParticipantName = "";
 
-      // 1. Nếu có mã quay (phía User), luôn kiểm tra và trừ lượt trực tiếp trên Mã quay
-      if (normalizedCode) {
-        const codeRecord = await tx.spinCode.findUnique({
-          where: { code: normalizedCode },
-        });
+      // 1. Luôn kiểm tra và trừ lượt trực tiếp trên Mã quay
+      const codeRecord = await tx.spinCode.findUnique({
+        where: { code: normalizedCode },
+      });
 
-        if (!codeRecord || codeRecord.amount <= 0 || codeRecord.status === "used") {
-          return { error: "Mã quay không hợp lệ hoặc đã hết lượt sử dụng." };
-        }
-
-        const nextAmount = codeRecord.amount - 1;
-        await tx.spinCode.update({
-          where: { id: codeRecord.id },
-          data: {
-            amount: nextAmount,
-            status: nextAmount <= 0 ? "used" : "unused",
-          },
-        });
-
-        remainingCredits = nextAmount;
-        codeParticipantName = codeRecord.participantName?.trim() || "Khách";
+      if (!codeRecord || codeRecord.amount <= 0 || codeRecord.status === "used") {
+        return { error: "Mã quay không hợp lệ hoặc đã hết lượt sử dụng." };
       }
+
+      const nextAmount = codeRecord.amount - 1;
+      await tx.spinCode.update({
+        where: { id: codeRecord.id },
+        data: {
+          amount: nextAmount,
+          status: nextAmount <= 0 ? "used" : "unused",
+        },
+      });
+
+      remainingCredits = nextAmount;
+      codeParticipantName = codeRecord.participantName?.trim() || codeRecord.code;
 
       // 2. Lấy thông tin vòng quay
       const wheel = await tx.wheel.findUnique({
@@ -178,7 +176,7 @@ export async function redeemSpinCodeAction(code: string) {
       success: true,
       code: spinCode.code,
       remaining: spinCode.amount,
-      participantName: spinCode.participantName || "Khách",
+      participantName: spinCode.participantName?.trim() || spinCode.code,
     };
   } catch {
     return { error: "Không thể kiểm tra mã quay. Vui lòng thử lại." };
