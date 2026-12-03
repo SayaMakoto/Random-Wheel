@@ -69,6 +69,7 @@ export default function WheelClientWrapper({
   const [triggerSpin, setTriggerSpin] = useState(false);
   const [targetWinningIndex, setTargetWinningIndex] = useState<number | null>(null);
   const pendingWonItemRef = useRef<WheelItem | null>(null);
+  const pendingHistoryItemRef = useRef<HistoryItem | null>(null);
   const [winner, setWinner] = useState<{ item: WheelItem; participant: string } | null>(null);
   const pendingPlayerRef = useRef<string>("");
   const winAudioContextRef = useRef<AudioContext | null>(null);
@@ -342,14 +343,13 @@ export default function WheelClientWrapper({
       setIsSpinStarting(false);
       setTriggerSpin(true);
 
-      // Record to history list (limited to 20 newest rows)
-      const newHistoryItem: HistoryItem = {
+      // Prepare history item; it will be added to the table only when the spin animation completes
+      pendingHistoryItemRef.current = {
         id: result.historyId || String(Date.now()),
         participant: selectedPlayer,
         prize: result.wonItem.label,
         time: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }) + " " + new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }),
       };
-      setHistoryList((prev) => [newHistoryItem, ...prev].slice(0, 20));
     } catch {
       spinStartLockedRef.current = false;
       setIsSpinStarting(false);
@@ -459,6 +459,11 @@ export default function WheelClientWrapper({
       item: actualWinner,
       participant: spinningPlayer,
     });
+    if (pendingHistoryItemRef.current) {
+      const completedHistoryItem = pendingHistoryItemRef.current;
+      pendingHistoryItemRef.current = null;
+      setHistoryList((prev) => [completedHistoryItem, ...prev].slice(0, 20));
+    }
     playWinningSound();
 
     // If admin configured to remove player from list, remove them now upon spin completion
