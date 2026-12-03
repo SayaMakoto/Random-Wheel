@@ -5,9 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import LuckyWheel, { WheelItem } from "@/components/LuckyWheel";
 import WheelStage from "@/components/WheelStage";
-import WheelBackgroundUpload from "@/components/WheelBackgroundUpload";
-import WheelColorPicker from "@/components/WheelColorPicker";
 import { updateWheelAction } from "../../actions";
+
+const WHEEL_THEMES = [
+  { id: "red-white", label: "Trắng - Đỏ", colors: ["#dc2626", "#ffffff"] },
+  { id: "gold-red", label: "Vàng - Đỏ", colors: ["#dc2626", "#facc15"] },
+  { id: "blue-purple", label: "Xanh - Tím", colors: ["#3b82f6", "#7c3aed"] },
+  { id: "green-white", label: "Xanh lá - Trắng", colors: ["#10b981", "#ffffff"] },
+  { id: "orange-dark", label: "Cam - Đen", colors: ["#f97316", "#1e293b"] },
+  { id: "pink-purple", label: "Hồng - Tím", colors: ["#ec4899", "#6d28d9"] },
+];
 import { 
   ArrowLeftIcon, 
   PencilIcon, 
@@ -56,6 +63,7 @@ export default function AdminWheelEditClient({ initialWheel }: AdminWheelEditCli
   const [message, setMessage] = useState<{ error?: string; success?: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [backgroundImage, setBackgroundImage] = useState<string | null>(initialWheel.backgroundImage);
+  const [selectedTheme, setSelectedTheme] = useState<string>("");
   const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showMessage = (msg: { error?: string; success?: string }) => {
@@ -202,8 +210,59 @@ export default function AdminWheelEditClient({ initialWheel }: AdminWheelEditCli
                 />
               </div>
               <div>
-                <label style={{ fontSize: "0.8rem", color: "#9ca3af", display: "block", marginBottom: "0.3rem", fontWeight: "600" }}>Ảnh nền vòng quay:</label>
-                <WheelBackgroundUpload value={backgroundImage} onChange={setBackgroundImage} onError={(error) => showMessage({ error })} />
+                <label style={{ fontSize: "0.8rem", color: "#9ca3af", display: "block", marginBottom: "0.3rem", fontWeight: "600" }}>
+                  Màu chủ đề vòng quay:
+                </label>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <select
+                    value={selectedTheme}
+                    onChange={(e) => {
+                      const themeId = e.target.value;
+                      setSelectedTheme(themeId);
+                      const theme = WHEEL_THEMES.find((t) => t.id === themeId);
+                      if (!theme) return;
+                      setSlices((prev) =>
+                        prev.map((s, idx) => ({
+                          ...s,
+                          color: theme.colors[idx % 2],
+                        }))
+                      );
+                    }}
+                    style={{ color: "#111827", backgroundColor: "#ffffff", flex: 1 }}
+                  >
+                    <option value="" disabled>-- Chọn màu chủ đề --</option>
+                    {WHEEL_THEMES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                  {(() => {
+                    const activeTheme = WHEEL_THEMES.find((t) => t.id === selectedTheme);
+                    const c1 = activeTheme ? activeTheme.colors[0] : (slices[0]?.color || "#dc2626");
+                    const c2 = activeTheme ? activeTheme.colors[1] : (slices[1]?.color || "#ffffff");
+                    return (
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          padding: "0.35rem 0.6rem",
+                          borderRadius: "8px",
+                          background: "rgba(255,255,255,0.06)",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          fontSize: "0.75rem",
+                          color: "#d1d5db",
+                          whiteSpace: "nowrap",
+                        }}
+                        title="Xem trước 2 màu chủ đề trên vòng quay"
+                      >
+                        <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: c1, border: "1px solid rgba(255,255,255,0.4)" }} />
+                        <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: c2, border: "1px solid rgba(255,255,255,0.4)" }} />
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div>
@@ -270,8 +329,6 @@ export default function AdminWheelEditClient({ initialWheel }: AdminWheelEditCli
                     onChange={(e) => handleUpdateSlice(slice.id, { label: e.target.value })}
                     style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem", flex: 1 }}
                   />
-
-                  <WheelColorPicker label={`Màu ô ${slice.label}`} value={slice.color} onChange={(color) => handleUpdateSlice(slice.id, { color })} />
 
                   <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
                     <span style={{ fontSize: "0.7rem", color: "#9ca3af", width: "16px", textAlign: "right" }}>

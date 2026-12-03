@@ -56,7 +56,7 @@ export default async function WheelDetailPage({ params }: PageProps) {
 
   const formattedHistory = spinHistory.map((s) => {
     const d = new Date(s.createdAt);
-    const timeStr = `${d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} ${d.toLocaleDateString("vi-VN")}`;
+    const timeStr = `${d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Ho_Chi_Minh" })} ${d.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`;
     const parsed = parseSpinResult(s.resultLabel, s.user?.username || "Khách");
     return {
       id: s.id,

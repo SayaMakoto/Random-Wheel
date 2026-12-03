@@ -226,8 +226,18 @@ export default function LuckyWheel({
       const endAngle = startAngle + sliceAngle;
 
       const isEven = i % 2 === 0;
-      const sliceBg = isEven ? "#dc2626" : "#ffffff";
-      const textColor = isEven ? "#ffffff" : "#b91c1c";
+      const sliceBg = item.color || (isEven ? "#dc2626" : "#ffffff");
+      // Compute readable text color based on slice background luminance
+      const hex = sliceBg.replace("#", "");
+      let isLight = sliceBg.toLowerCase() === "#ffffff";
+      if (hex.length === 6) {
+        const r = parseInt(hex.substring(0, 2), 16);
+        const g = parseInt(hex.substring(2, 4), 16);
+        const b = parseInt(hex.substring(4, 6), 16);
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        isLight = luminance > 0.65;
+      }
+      const textColor = isLight ? (sliceBg.toLowerCase() === "#ffffff" ? "#b91c1c" : "#111827") : "#ffffff";
 
       ctx.beginPath();
       ctx.moveTo(centerX, centerY);

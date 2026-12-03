@@ -65,7 +65,7 @@ export default async function AdminDashboardPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
             {recentSpins.map((spin) => {
               const date = new Date(spin.createdAt);
-              const time = date.toLocaleString("vi-VN", { hour12: false });
+              const time = date.toLocaleString("vi-VN", { hour12: false, timeZone: "Asia/Ho_Chi_Minh" });
               const parsedResult = parseSpinResult(spin.resultLabel, spin.user?.username || "Khách");
               return (
                 <div 

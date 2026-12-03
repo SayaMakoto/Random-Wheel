@@ -622,10 +622,15 @@ select option {
 }
 
 .festive-stage-grid.two-columns {
-  grid-template-columns: minmax(0, 1fr) 340px;
-  max-width: 1050px;
-  margin-left: auto;
-  margin-right: auto;
+  grid-template-columns: 310px minmax(0, 1fr) 310px;
+}
+
+.festive-stage-grid.two-columns .festive-center-stage {
+  grid-column: 2;
+}
+
+.festive-stage-grid.two-columns .prize-card {
+  grid-column: 3;
 }
 
 .festive-stage-grid.single-column {

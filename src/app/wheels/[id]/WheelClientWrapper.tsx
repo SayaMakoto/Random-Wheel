@@ -347,7 +347,7 @@ export default function WheelClientWrapper({
         id: result.historyId || String(Date.now()),
         participant: selectedPlayer,
         prize: result.wonItem.label,
-        time: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " " + new Date().toLocaleDateString("vi-VN"),
+        time: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }) + " " + new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }),
       };
       setHistoryList((prev) => [newHistoryItem, ...prev].slice(0, 20));
     } catch {
@@ -524,8 +524,8 @@ export default function WheelClientWrapper({
         )}
       </div>
 
-      {/* Main Stage: 3 columns in Admin, centered single-column in User */}
-      <div className={`festive-stage-grid ${isAdminView ? "three-columns" : "single-column"}`}>
+      {/* Main Stage: 3 columns in Admin, 2 columns (Wheel + Prize list) in User */}
+      <div className={`festive-stage-grid ${isAdminView ? "three-columns" : "two-columns"}`}>
         {/* COLUMN 1: DANH SÁCH THAM GIA (ADMIN ONLY) */}
         {isAdminView && (
           <div className="festive-card participant-card">
@@ -723,32 +723,30 @@ export default function WheelClientWrapper({
           )}
         </div>
 
-        {/* COLUMN 3: GIẢI THƯỞNG (RIGHT PANEL - ADMIN ONLY) */}
-        {isAdminView && (
-          <div className="festive-card prize-card">
-            <div className="card-header-red">
-              <span className="header-title">
-                🏆 Giải thưởng
-              </span>
-              <span className="header-badge">{activeItems.length} ô</span>
-            </div>
-            <div className="card-body">
-              <p className="card-instruction">
-                Danh sách các ô quà đang có trên vòng quay.
-              </p>
+        {/* COLUMN 3: GIẢI THƯỞNG (RIGHT PANEL) */}
+        <div className="festive-card prize-card">
+          <div className="card-header-red">
+            <span className="header-title">
+              🏆 Giải thưởng
+            </span>
+            <span className="header-badge">{activeItems.length} ô</span>
+          </div>
+          <div className="card-body">
+            <p className="card-instruction">
+              Danh sách các ô quà đang có trên vòng quay.
+            </p>
 
-              {/* List of Real Wheel Prize Items from Database */}
-              <div className="prize-items-list">
-                {activeItems.map((item, index) => (
-                  <div key={item.id || index} className="prize-item-row">
-                    <span className="prize-index">{index + 1}</span>
-                    <span className="prize-label">{item.label}</span>
-                  </div>
-                ))}
-              </div>
+            {/* List of Real Wheel Prize Items from Database */}
+            <div className="prize-items-list">
+              {activeItems.map((item, index) => (
+                <div key={item.id || index} className="prize-item-row">
+                  <span className="prize-index">{index + 1}</span>
+                  <span className="prize-label">{item.label}</span>
+                </div>
+              ))}
             </div>
           </div>
-        )}
+        </div>
       </div>
 
       {/* ADMIN QUICK SPIN CODE GENERATOR & TABLE */}
