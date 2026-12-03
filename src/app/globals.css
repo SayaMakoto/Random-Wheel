@@ -1150,7 +1150,106 @@ select option {
   .festive-stage-grid.two-columns {
     grid-template-columns: 1fr;
   }
+  .festive-stage-grid.two-columns .festive-center-stage,
+  .festive-stage-grid.two-columns .prize-card {
+    grid-column: auto;
+  }
   .festive-center-stage {
     order: -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-container,
+  .app-container.wheel-detail-container {
+    padding: 0.75rem 0.65rem;
+  }
+
+  .festive-main-title {
+    font-size: clamp(1.5rem, 6.5vw, 2.2rem);
+    line-height: 1.2;
+  }
+
+  .festive-sub-title {
+    font-size: 0.95rem;
+  }
+
+  .wheel-canvas-container {
+    max-width: min(92vw, 380px) !important;
+  }
+
+  .btn-golden-spin {
+    width: 100%;
+    max-width: 280px;
+    padding: 0.85rem 1.5rem;
+    font-size: 1rem;
+  }
+
+  .spin-code-card {
+    padding: 0.75rem;
+  }
+
+  .code-input-group {
+    flex-direction: column;
+  }
+
+  .code-input-group input,
+  .btn-code-submit {
+    width: 100%;
+  }
+
+  .history-header-red {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem 0.9rem;
+  }
+
+  .history-table-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .history-table th,
+  .history-table td {
+    padding: 0.55rem 0.65rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  .wheel-result-popup {
+    width: calc(100vw - 2rem);
+    max-width: 380px;
+    padding: 1.5rem 1.15rem;
+  }
+
+  .winner-prize-name {
+    font-size: 1.5rem !important;
+  }
+}
+
+/* Admin Responsive & Collapsible Sidebar */
+.admin-mobile-menu-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .admin-mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .admin-collapse-btn {
+    display: none !important;
+  }
+
+  .admin-shell-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .admin-sidebar {
+    display: none !important;
+  }
+
+  .admin-sidebar.mobile-open {
+    display: flex !important;
   }
 }
